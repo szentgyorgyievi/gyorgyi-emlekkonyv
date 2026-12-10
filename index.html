@@ -1005,6 +1005,55 @@
     @media (min-width: 761px) {
       .nav-btn .nav-label-short { display: none; }
     }
+
+    /* Landscape mobile phones (short height, wide aspect ratio): full 2-page 3D book */
+    @media (orientation: landscape) and (max-height: 540px) {
+      :root {
+        --page-h: min(calc(100dvh - 82px), calc(46vw * 1.3333));
+        --page-w: calc(var(--page-h) * 0.75);
+      }
+      .app {
+        padding:
+          max(4px, env(safe-area-inset-top))
+          max(10px, env(safe-area-inset-right))
+          max(6px, env(safe-area-inset-bottom))
+          max(10px, env(safe-area-inset-left));
+      }
+      .brand-title { font-size: 1.25rem; }
+      .brand-sub { display: none; }
+      .icon-btn { padding: 4px 9px; font-size: 0.8rem; }
+      .icon-btn .btn-text-hide-sm { display: none; }
+      .controls { gap: 8px; }
+      .nav-btn { padding: 4px 12px; font-size: 0.82rem; }
+      .nav-btn .nav-label-full { display: none; }
+      .nav-btn .nav-label-short { display: inline; }
+      .chapter-bar { padding: 3px 10px; gap: 5px; }
+      .dot { width: 7px; height: 7px; }
+      .chapter-select { font-size: 0.8rem; padding: 1px 8px; }
+      .poem-page { padding: 5% 6.5% 4.5%; }
+      .chapter-num { font-size: clamp(0.45rem, 1.5dvh, 0.75rem); letter-spacing: 0.18em; }
+      .chapter-title { font-size: clamp(1rem, 4.4dvh, 1.9rem); }
+      .ornament { height: 10px; margin-top: 1px; }
+      .poem-body { gap: clamp(3px, 1.2dvh, 8px); padding: 1% 0; }
+      .stanza { font-size: clamp(0.5rem, 2.25dvh, 0.88rem); line-height: 1.34; }
+      .footer-leaf { width: 18px; height: 10px; }
+      .page-num-left, .page-num-right { font-size: clamp(0.48rem, 1.4dvh, 0.7rem); }
+      .finale-left { padding: 4%; }
+      .finale-left-frame { padding: 4px; }
+      .finale-right { padding: 4.5% 5.5% 4%; }
+      .portrait-card { width: 82%; height: 63%; padding: 4px; }
+      .greeting-box { gap: 2px; padding: 1% 1% 0; }
+      .greeting-wish { font-size: clamp(0.48rem, 1.85dvh, 0.78rem); line-height: 1.25; }
+      .greeting-bday { font-size: clamp(0.56rem, 2.25dvh, 0.94rem); line-height: 1.2; }
+      .cover-hint { padding: 3px 10px; font-size: clamp(0.54rem, 1.8dvh, 0.78rem); }
+      .zoom-btn { width: 28px; height: 28px; top: 6px; left: 8px; }
+      .zoom-btn.right-side { left: auto; right: 8px; }
+    }
+
+    @media (orientation: landscape) and (max-height: 540px) and (max-width: 740px) {
+      .dots-wrap { display: none; }
+      .chapter-select { border-left: none; margin-left: 0; }
+    }
   </style>
 </head>
 <body>
@@ -1408,7 +1457,9 @@
     const sheets = [];
 
     function detectRecommendedSingle() {
-      return window.innerWidth < 760 || (window.innerHeight > window.innerWidth * 1.05 && window.innerWidth < 1050);
+      // Portrait (taller than wide) -> single-page 3D book;
+      // Landscape (wider than tall, including phones turned sideways!) -> full 2-page 3D book!
+      return window.innerHeight > window.innerWidth * 0.98;
     }
 
     function buildBook() {
@@ -1741,10 +1792,25 @@
       }
     });
 
-    // Responsive resize & orientation change
-    window.addEventListener("resize", () => {
+    // Responsive resize & orientation change (auto switches when rotating portrait <-> landscape!)
+    let resizeTimer = null;
+    let lastPortrait = window.innerHeight > window.innerWidth * 0.98;
+    function handleViewportChange() {
       resizeCanvas();
+      const nowPortrait = window.innerHeight > window.innerWidth * 0.98;
+      if (nowPortrait !== lastPortrait) {
+        lastPortrait = nowPortrait;
+        mode = "auto";
+      }
       if (mode === "auto") applyResponsiveMode(false);
+    }
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(handleViewportChange, 80);
+    });
+    window.addEventListener("orientationchange", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(handleViewportChange, 180);
     });
 
     // Keyboard navigation
