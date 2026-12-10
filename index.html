@@ -244,11 +244,14 @@
       inset: 0;
       backface-visibility: hidden;
       -webkit-backface-visibility: hidden;
+      transform-style: flat;
+      isolation: isolate;
       overflow: hidden;
       background: linear-gradient(135deg, var(--paper-light) 0%, var(--paper-mid) 100%);
     }
 
     .page-front {
+      transform: translateZ(1px);
       border-radius: 2px 10px 10px 2px;
       box-shadow:
         inset 16px 0 28px -14px rgba(54, 41, 32, 0.24),
@@ -256,11 +259,18 @@
     }
 
     .page-back {
-      transform: rotateY(180deg);
+      transform: rotateY(180deg) translateZ(1px);
       border-radius: 10px 2px 2px 10px;
       box-shadow:
         inset -16px 0 28px -14px rgba(54, 41, 32, 0.24),
         inset -1px 0 0 rgba(130, 102, 70, 0.22);
+    }
+
+    /* Guarantee zero mirrored bleed-through on any mobile/desktop GPU */
+    .page-face.face-hidden {
+      visibility: hidden !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
     }
 
     .page-front::after {
@@ -381,10 +391,13 @@
       inset: 0;
       backface-visibility: hidden;
       -webkit-backface-visibility: hidden;
+      transform-style: flat;
+      isolation: isolate;
       overflow: hidden;
     }
 
     .single-leaf-front {
+      transform: translateZ(1px);
       border-radius: 3px 10px 10px 3px;
       background: linear-gradient(135deg, var(--paper-light) 0%, var(--paper-mid) 100%);
       box-shadow:
@@ -393,12 +406,18 @@
     }
 
     .single-leaf-back {
-      transform: rotateY(180deg);
+      transform: rotateY(180deg) translateZ(1px);
       border-radius: 10px 3px 3px 10px;
       background: linear-gradient(225deg, #f5ecdc 0%, #eadcc4 65%, #dfd0b6 100%);
       box-shadow:
         inset -16px 0 28px -10px rgba(54, 41, 32, 0.32),
         -6px 0 22px rgba(24, 16, 10, 0.24);
+    }
+
+    .single-leaf-front.face-hidden,
+    .single-leaf-back.face-hidden {
+      visibility: hidden !important;
+      opacity: 0 !important;
     }
 
     /* Invisible tap zones on left/right edges in single-page mode */
@@ -1614,31 +1633,46 @@
       sheets.forEach((sheet, i) => {
         const shouldFlip = i < currentSpread;
         const wasFlipped = sheet.classList.contains("flipped");
+        const frontFace = sheet.querySelector(".page-front");
+        const backFace  = sheet.querySelector(".page-back");
 
         sheet.classList.toggle("flipped", shouldFlip);
 
         const finalZ = shouldFlip ? (i + 1) : (TOTAL_SHEETS - i);
         clearTimeout(sheet._zTimer);
         if (!instant && shouldFlip !== wasFlipped) {
+          // Keep current visible face showing until exact 90deg edge-on midpoint (440ms), then swap cleanly
+          frontFace.classList.toggle("face-hidden", !shouldFlip);
+          backFace.classList.toggle("face-hidden", shouldFlip);
+
           sheet.style.zIndex = shouldFlip
             ? (TOTAL_SHEETS + 20 - i)
             : (TOTAL_SHEETS + 10 + i);
           sheet._zTimer = setTimeout(() => {
             sheet.style.zIndex = finalZ;
+            frontFace.classList.toggle("face-hidden", shouldFlip);
+            backFace.classList.toggle("face-hidden", !shouldFlip);
           }, 440);
         } else {
           sheet.style.zIndex = finalZ;
+          frontFace.classList.toggle("face-hidden", shouldFlip);
+          backFace.classList.toggle("face-hidden", !shouldFlip);
         }
       });
     }
 
     let singleFlipTimer = null;
+    let singleMidTimer = null;
     let activeLeaf = null;
 
     function clearActiveLeaf() {
       if (singleFlipTimer) {
         clearTimeout(singleFlipTimer);
         singleFlipTimer = null;
+      }
+      if (singleMidTimer) {
+        clearTimeout(singleMidTimer);
+        singleMidTimer = null;
       }
       if (activeLeaf && activeLeaf.parentNode) {
         activeLeaf.parentNode.removeChild(activeLeaf);
@@ -1684,9 +1718,10 @@
       leaf.appendChild(back);
 
       if (dir > 0) {
-        // Flipping FORWARD: destination sits underneath; previous page lifts & turns -180deg left
+        // Flipping FORWARD: 0deg -> -180deg (show front until 90deg midpoint, then show solid back!)
         slot.innerHTML = SINGLE_PAGES[currentSingle].html;
         front.innerHTML = SINGLE_PAGES[prevIdx].html;
+        back.classList.add("face-hidden");
         reader.insertBefore(leaf, document.getElementById("tap-prev"));
         activeLeaf = leaf;
         shadow.classList.add("active");
@@ -1694,16 +1729,21 @@
         void leaf.offsetWidth;
         requestAnimationFrame(() => {
           leaf.classList.add("flipped");
-          setTimeout(() => shadow.classList.remove("active"), 340);
+          singleMidTimer = setTimeout(() => {
+            front.classList.add("face-hidden");
+            back.classList.remove("face-hidden");
+            shadow.classList.remove("active");
+          }, 365);
         });
 
         singleFlipTimer = setTimeout(() => {
           clearActiveLeaf();
         }, 760);
       } else {
-        // Flipping BACKWARD: current page stays underneath; target page swings down from -180deg to 0deg
+        // Flipping BACKWARD: -180deg -> 0deg (show solid back until 90deg midpoint, then show front!)
         slot.innerHTML = SINGLE_PAGES[prevIdx].html;
         front.innerHTML = SINGLE_PAGES[currentSingle].html;
+        front.classList.add("face-hidden");
         leaf.classList.add("flipped");
         reader.insertBefore(leaf, document.getElementById("tap-prev"));
         activeLeaf = leaf;
@@ -1712,7 +1752,11 @@
         void leaf.offsetWidth;
         requestAnimationFrame(() => {
           leaf.classList.remove("flipped");
-          setTimeout(() => shadow.classList.remove("active"), 340);
+          singleMidTimer = setTimeout(() => {
+            back.classList.add("face-hidden");
+            front.classList.remove("face-hidden");
+            shadow.classList.remove("active");
+          }, 365);
         });
 
         singleFlipTimer = setTimeout(() => {
