@@ -294,40 +294,111 @@
     .sheet.flipped:hover .page-back::after { opacity: 1; }
 
     /* ============================================================
-       MODE B: SINGLE-PAGE MOBILE / PORTRAIT READER (Phone & Tablet)
+       MODE B: SINGLE-PAGE 3D FLIPBOOK (Phone & Portrait Tablet)
        ============================================================ */
     .single-reader {
       display: none;
       position: relative;
       width: var(--single-w);
       height: var(--single-h);
-      border-radius: 10px;
-      box-shadow: var(--shadow-book);
-      overflow: hidden;
-      background: var(--paper-light);
+      perspective: 1900px;
+      transform-style: preserve-3d;
     }
 
     body.mode-single .single-reader {
       display: block;
     }
 
+    /* Book shadow & stacked right paper edge in single-page mode */
+    .single-reader::before {
+      content: "";
+      position: absolute;
+      inset: 4px 0 -4px 0;
+      border-radius: 3px 10px 10px 3px;
+      box-shadow: var(--shadow-book);
+      pointer-events: none;
+    }
+
+    .single-reader::after {
+      content: "";
+      position: absolute;
+      top: 5px;
+      bottom: 5px;
+      right: -7px;
+      width: 8px;
+      border-radius: 0 4px 4px 0;
+      background: repeating-linear-gradient(90deg, #cbbba2 0px, #f5ecdc 1.5px, #dcd0bc 2.5px);
+      box-shadow: 3px 2px 8px rgba(0,0,0,0.35);
+      pointer-events: none;
+    }
+
     .single-page-slot {
       position: absolute;
       inset: 0;
       overflow: hidden;
+      border-radius: 3px 10px 10px 3px;
       background: linear-gradient(135deg, var(--paper-light) 0%, var(--paper-mid) 100%);
-      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
-      will-change: transform, opacity;
+      box-shadow:
+        inset 14px 0 24px -12px rgba(54, 41, 32, 0.28),
+        inset 1px 0 0 rgba(130, 102, 70, 0.25);
     }
 
-    .single-page-slot.enter-next {
-      transform: translateX(28px) scale(0.985);
+    /* Subtle cast shadow on the underneath page during a 3D flip */
+    .single-cast-shadow {
+      position: absolute;
+      inset: 0;
+      border-radius: 3px 10px 10px 3px;
+      background: linear-gradient(90deg, rgba(28, 20, 14, 0.42) 0%, rgba(28, 20, 14, 0.14) 45%, transparent 100%);
       opacity: 0;
+      pointer-events: none;
+      z-index: 4;
+      transition: opacity 0.36s ease;
     }
 
-    .single-page-slot.enter-prev {
-      transform: translateX(-28px) scale(0.985);
-      opacity: 0;
+    .single-cast-shadow.active {
+      opacity: 1;
+    }
+
+    /* Dynamic 3D turning leaf on mobile */
+    .single-leaf {
+      position: absolute;
+      inset: 0;
+      transform-origin: left center;
+      transform-style: preserve-3d;
+      z-index: 6;
+      pointer-events: none;
+      will-change: transform;
+      transition: transform 0.74s cubic-bezier(0.645, 0.045, 0.355, 1);
+    }
+
+    .single-leaf.flipped {
+      transform: rotateY(-180deg);
+    }
+
+    .single-leaf-front,
+    .single-leaf-back {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      overflow: hidden;
+    }
+
+    .single-leaf-front {
+      border-radius: 3px 10px 10px 3px;
+      background: linear-gradient(135deg, var(--paper-light) 0%, var(--paper-mid) 100%);
+      box-shadow:
+        inset 14px 0 24px -12px rgba(54, 41, 32, 0.28),
+        6px 0 22px rgba(24, 16, 10, 0.28);
+    }
+
+    .single-leaf-back {
+      transform: rotateY(180deg);
+      border-radius: 10px 3px 3px 10px;
+      background: linear-gradient(225deg, #f5ecdc 0%, #eadcc4 65%, #dfd0b6 100%);
+      box-shadow:
+        inset -16px 0 28px -10px rgba(54, 41, 32, 0.32),
+        -6px 0 22px rgba(24, 16, 10, 0.24);
     }
 
     /* Invisible tap zones on left/right edges in single-page mode */
@@ -336,7 +407,7 @@
       top: 12%;
       bottom: 12%;
       width: 24%;
-      z-index: 8;
+      z-index: 10;
       cursor: pointer;
     }
     .tap-zone.left  { left: 0; }
@@ -677,7 +748,7 @@
       position: relative;
       z-index: 2;
       width: 84%;
-      height: 70%;
+      height: 67%;
       padding: 8px;
       background: #fffdf9;
       border: 1px solid rgba(181, 141, 79, 0.45);
@@ -970,11 +1041,12 @@
         <div class="book-edge-right"></div>
       </div>
 
-      <!-- 1-page Responsive Reader (Phone & Portrait Tablet) -->
+      <!-- 1-page 3D Responsive Reader (Phone & Portrait Tablet) -->
       <div class="single-reader" id="single-reader">
+        <div class="single-page-slot" id="single-slot"></div>
+        <div class="single-cast-shadow" id="single-shadow"></div>
         <div class="tap-zone left" id="tap-prev" aria-label="Előző oldal"></div>
         <div class="tap-zone right" id="tap-next" aria-label="Következő oldal"></div>
-        <div class="single-page-slot" id="single-slot"></div>
       </div>
     </main>
 
@@ -1509,28 +1581,93 @@
       });
     }
 
+    let singleFlipTimer = null;
+    let activeLeaf = null;
+
+    function clearActiveLeaf() {
+      if (singleFlipTimer) {
+        clearTimeout(singleFlipTimer);
+        singleFlipTimer = null;
+      }
+      if (activeLeaf && activeLeaf.parentNode) {
+        activeLeaf.parentNode.removeChild(activeLeaf);
+      }
+      activeLeaf = null;
+      const sh = document.getElementById("single-shadow");
+      if (sh) sh.classList.remove("active");
+    }
+
     function goToSingle(target, dir = 0) {
       const clamped = Math.max(0, Math.min(TOTAL_SINGLE - 1, target));
       if (clamped === currentSingle) return;
       const actualDir = dir !== 0 ? dir : (clamped > currentSingle ? 1 : -1);
-      const prevPage = SINGLE_PAGES[currentSingle];
+      const prevIdx = currentSingle;
+      const prevPage = SINGLE_PAGES[prevIdx];
       currentSingle = clamped;
-      renderSinglePage(actualDir, false);
+      renderSinglePage(actualDir, false, prevIdx);
       updateControls();
       if (SINGLE_PAGES[currentSingle].celebrate && !prevPage.celebrate) {
         launchCelebration();
       }
     }
 
-    function renderSinglePage(dir, instant) {
+    function renderSinglePage(dir, instant, prevIdx = currentSingle) {
+      const reader = document.getElementById("single-reader");
       const slot = document.getElementById("single-slot");
-      slot.innerHTML = SINGLE_PAGES[currentSingle].html;
+      const shadow = document.getElementById("single-shadow");
 
-      if (!instant && dir !== 0) {
-        slot.classList.remove("enter-next", "enter-prev");
-        slot.classList.add(dir > 0 ? "enter-next" : "enter-prev");
-        void slot.offsetWidth;
-        slot.classList.remove("enter-next", "enter-prev");
+      clearActiveLeaf();
+
+      if (instant || dir === 0 || prevIdx === currentSingle) {
+        slot.innerHTML = SINGLE_PAGES[currentSingle].html;
+        return;
+      }
+
+      const leaf = document.createElement("div");
+      leaf.className = "single-leaf";
+      const front = document.createElement("div");
+      front.className = "single-leaf-front";
+      const back = document.createElement("div");
+      back.className = "single-leaf-back";
+      leaf.appendChild(front);
+      leaf.appendChild(back);
+
+      if (dir > 0) {
+        // Flipping FORWARD: destination sits underneath; previous page lifts & turns -180deg left
+        slot.innerHTML = SINGLE_PAGES[currentSingle].html;
+        front.innerHTML = SINGLE_PAGES[prevIdx].html;
+        reader.insertBefore(leaf, document.getElementById("tap-prev"));
+        activeLeaf = leaf;
+        shadow.classList.add("active");
+
+        void leaf.offsetWidth;
+        requestAnimationFrame(() => {
+          leaf.classList.add("flipped");
+          setTimeout(() => shadow.classList.remove("active"), 340);
+        });
+
+        singleFlipTimer = setTimeout(() => {
+          clearActiveLeaf();
+        }, 760);
+      } else {
+        // Flipping BACKWARD: current page stays underneath; target page swings down from -180deg to 0deg
+        slot.innerHTML = SINGLE_PAGES[prevIdx].html;
+        front.innerHTML = SINGLE_PAGES[currentSingle].html;
+        leaf.classList.add("flipped");
+        reader.insertBefore(leaf, document.getElementById("tap-prev"));
+        activeLeaf = leaf;
+        shadow.classList.add("active");
+
+        void leaf.offsetWidth;
+        requestAnimationFrame(() => {
+          leaf.classList.remove("flipped");
+          setTimeout(() => shadow.classList.remove("active"), 340);
+        });
+
+        singleFlipTimer = setTimeout(() => {
+          slot.innerHTML = SINGLE_PAGES[currentSingle].html;
+          clearActiveLeaf();
+        }, 760);
       }
     }
 
